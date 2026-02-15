@@ -1,0 +1,50 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: wallet_user
+      POSTGRES_PASSWORD: wallet_pass
+      POSTGRES_DB: wallet_db
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wallet_user -d wallet_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - db-data:/var/lib/postgresql/data
+
+  seed:
+    image: postgres:16
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./db/seed.sql:/seed/seed.sql:ro
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        until pg_isready -h db -U wallet_user -d wallet_db; do
+          echo "Waiting for db..."
+          sleep 2
+        done
+        PGPASSWORD=wallet_pass psql -h db -U wallet_user -d wallet_db -f /seed/seed.sql
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
+    environment:
+      DATABASE_URL: postgresql+psycopg://wallet_user:wallet_pass@db:5432/wallet_db
+    ports:
+      - "8000:8000"
+
+volumes:
+  db-data:
+
